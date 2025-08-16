@@ -1,0 +1,184 @@
+﻿@page "/tools"
+@using System.Text.Json.Serialization
+@using Microsoft.JSInterop
+@inject HttpClient Http
+@inject Blazored.LocalStorage.ILocalStorageService localStorage
+@inject NavigationManager NavManager
+@inject IJSRuntime JSRuntime
+
+<h1>Simple Linear Regression</h1>
+<p>Select your input (X) and target (Y) columns from the dataset to train the model.</p>
+
+@* بخش ۱: پنل تنظیمات *@
+<div class="config-panel">
+    <div class="controls-panel-tools">
+        <div class="control-group">
+            <label for="x-axis-select">Input Feature (X-Axis)</label>
+            <select id="x-axis-select" @bind="selectedXColumn" class="custom-select">
+                <option value="">-- Select Feature --</option>
+                @foreach (var col in allColumns)
+                {
+                    <option value="@col">@col</option>
+                }
+            </select>
+        </div>
+
+        <div class="control-group">
+            <label for="y-axis-select">Target (Y-Axis)</label>
+            <select id="y-axis-select" @bind="selectedYColumn" class="custom-select">
+                <option value="">-- Select Target --</option>
+                @foreach (var col in allColumns)
+                {
+                    <option value="@col">@col</option>
+                }
+            </select>
+        </div>
+
+        <button class="btn-glow" @onclick="TrainAndShowResults" disabled="@(string.IsNullOrEmpty(selectedXColumn) || string.IsNullOrEmpty(selectedYColumn) || isLoading)">
+            @if(isLoading)
+            {
+                <span class="spinner-border spinner-border-sm"></span>
+            }
+            else
+            {
+                <i class="fas fa-play"></i><span> Train Model</span>
+            }
+        </button>
+    </div>
+</div>
+
+@* بخش ۲: پنل نتایج (فقط بعد از آموزش نمایش داده می‌شود) *@
+@if (showResults)
+{
+    <div class="results-panel">
+        <h2>Results</h2>
+        <div class="results-layout">
+            <div class="results-metrics">
+                <div class="metric-card">
+                    <h4>Slope (شیب)</h4>
+                    <p>@trainResult?.Slope.ToString("F4")</p>
+                </div>
+                <div class="metric-card">
+                    <h4>Y-Intercept (عرض از مبدا)</h4>
+                    <p>@trainResult?.Intercept.ToString("F4")</p>
+                </div>
+            </div>
+            <div class="chart-container">
+                <canvas id="regressionPlotCanvas"></canvas>
+            </div>
+        </div>
+
+        <hr class="my-4"/>
+
+        @* بخش ارزیابی *@
+        @if(evalResult == null)
+        {
+            <button class="btn btn-secondary" @onclick="EvaluateModel">Show Evaluation Metrics</button>
+        }
+        else
+        {
+            <div class="metric-card-eval d-inline-block m-2">
+                <h4>R² Score</h4>
+                <p>@evalResult.EvaluationMetrics.R2Score.ToString("F4")</p>
+            </div>
+            <div class="metric-card-eval d-inline-block m-2">
+                <h4>MSE</h4>
+                <p>@evalResult.EvaluationMetrics.MeanSquaredError.ToString("F4")</p>
+            </div>
+        }
+    </div>
+}
+
+
+@code {
+    private List<string> allColumns = new();
+    private string? selectedXColumn;
+    private string? selectedYColumn;
+
+    private bool isLoading = false;
+    private bool showResults = false;
+
+    private TrainResult? trainResult;
+    private EvaluationResult? evalResult;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var fileName = await localStorage.GetItemAsync<string>("uploadedFileName");
+        if (string.IsNullOrEmpty(fileName))
+        {
+            NavManager.NavigateTo("/");
+            return;
+        }
+
+        try
+        {
+            var dataResponse = await Http.GetFromJsonAsync<DataResponse>($"/data/{fileName}");
+            allColumns = dataResponse?.Columns ?? new List<string>();
+        }
+        catch { /* Handle error */ }
+    }
+
+    private async Task TrainAndShowResults()
+    {
+        isLoading = true;
+        showResults = false;
+        evalResult = null; // Reset previous evaluation
+        StateHasChanged();
+
+        var fileName = await localStorage.GetItemAsync<string>("uploadedFileName");
+        var trainRequest = new {
+            filename = fileName,
+            input_column = selectedXColumn,
+            output_column = selectedYColumn
+        };
+
+        var response = await Http.PostAsJsonAsync("/train", trainRequest);
+        if (response.IsSuccessStatusCode)
+        {
+            trainResult = await response.Content.ReadFromJsonAsync<TrainResult>();
+            await FetchAndPlotResults(); // نمودار را رسم می‌کند
+            showResults = true;
+        }
+        
+        isLoading = false;
+    }
+
+    private async Task EvaluateModel()
+    {
+        var fileName = await localStorage.GetItemAsync<string>("uploadedFileName");
+        evalResult = await Http.GetFromJsonAsync<EvaluationResult>($"/evaluate/{fileName}");
+    }
+
+    private async Task FetchAndPlotResults()
+    {
+        var fileName = await localStorage.GetItemAsync<string>("uploadedFileName");
+        var dataResponse = await Http.GetFromJsonAsync<DataResponse>($"/data/{fileName}");
+        var xValues = dataResponse.Data[selectedXColumn!];
+        var yValues = dataResponse.Data[selectedYColumn!];
+
+        var originalDataPoints = new List<Point>();
+        for (int i = 0; i < xValues.Count; i++)
+        {
+            originalDataPoints.Add(new Point { X = xValues[i], Y = yValues[i] });
+        }
+
+        var minX = originalDataPoints.Min(p => p.X);
+        var maxX = originalDataPoints.Max(p => p.X);
+
+        var linePoints = new List<Point>
+        {
+            new Point { X = minX, Y = trainResult!.Slope * minX + trainResult.Intercept },
+            new Point { X = maxX, Y = trainResult!.Slope * maxX + trainResult.Intercept }
+        };
+
+        await JSRuntime.InvokeVoidAsync("chartInterop.createRegressionPlot",
+            "regressionPlotCanvas", originalDataPoints, linePoints, selectedXColumn, selectedYColumn);
+    }
+    
+    // --- کلاس‌های کمکی برای API (بدون تغییر) ---
+    public class DataResponse { public List<string> Columns { get; set; } = new(); public Dictionary<string, List<double>> Data { get; set; } = new(); }
+    public class Point { public double X { get; set; } public double Y { get; set; } }
+    public class TrainResult { public double Slope { get; set; } public double Intercept { get; set; } }
+    public class EvaluationResult { [JsonPropertyName("evaluation_metrics")] public Metrics? EvaluationMetrics { get; set; } }
+    public class Metrics { [JsonPropertyName("R2_score")] public double R2Score { get; set; } [JsonPropertyName("Mean_Squared_Error_MSE")] public double MeanSquaredError { get; set; } }
+}

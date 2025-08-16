@@ -1,0 +1,152 @@
+﻿@page "/test"
+@using System.Text.Json.Serialization
+@inject HttpClient Http
+@inject Blazored.LocalStorage.ILocalStorageService localStorage
+@inject NavigationManager NavManager
+
+<div class="test-container">
+    <h1>Model Evaluation</h1>
+
+    @switch (currentUiState)
+    {
+        case UiState.Ready:
+            <div class="prompt-container">
+                <i class="fas fa-flask"></i>
+                <p>Evaluate the trained model's performance against the dataset.</p>
+                <button class="btn-glow" @onclick="RunEvaluation">
+                    <i class="fas fa-play"></i> Run Evaluation
+                </button>
+            </div>
+            break;
+
+        case UiState.Loading:
+            <div class="status-indicator">
+                <div class="spinner"></div>
+                <p>Evaluating model performance...</p>
+            </div>
+            break;
+
+        case UiState.Error:
+            <div class="status-indicator error">
+                <i class="fas fa-exclamation-triangle"></i>
+                <p>@errorMessage</p>
+                <button class="btn-glow" @onclick="ResetPage" style="margin-top: 2rem;">
+                    <i class="fas fa-undo"></i> Try Again
+                </button>
+            </div>
+            break;
+
+        case UiState.Success:
+            @if (evaluationResult != null)
+            {
+                <div class="results-grid">
+                    <div class="metric-card-eval">
+                        <h4>R² Score</h4>
+                        <p>@evaluationResult.EvaluationMetrics.R2Score.ToString("F4")</p>
+                        <small>Higher is better (closer to 1)</small>
+                    </div>
+                    <div class="metric-card-eval">
+                        <h4>Mean Squared Error (MSE)</h4>
+                        <p>@evaluationResult.EvaluationMetrics.MeanSquaredError.ToString("F4")</p>
+                        <small>Lower is better (closer to 0)</small>
+                    </div>
+                    <div class="metric-card-eval">
+                        <h4>Root Mean Squared Error (RMSE)</h4>
+                        <p>@evaluationResult.EvaluationMetrics.RootMeanSquaredError.ToString("F4")</p>
+                        <small>Lower is better (closer to 0)</small>
+                    </div>
+                    <div class="metric-card-eval">
+                        <h4>Mean Absolute Error (MAE)</h4>
+                        <p>@evaluationResult.EvaluationMetrics.MeanAbsoluteError.ToString("F4")</p>
+                        <small>Lower is better (closer to 0)</small>
+                    </div>
+                </div>
+                <div class="execute-panel">
+                    <button class="btn-glow" @onclick="ResetPage">
+                        <i class="fas fa-redo"></i> Run Again
+                    </button>
+                </div>
+            }
+            break;
+    }
+</div>
+
+
+@code {
+    private UiState currentUiState = UiState.Ready;
+    private string? errorMessage;
+    private string? uploadedFileName;
+    private EvaluationResult? evaluationResult;
+
+    protected override async Task OnInitializedAsync()
+    {
+        uploadedFileName = await localStorage.GetItemAsync<string>("uploadedFileName");
+        if (string.IsNullOrEmpty(uploadedFileName))
+        {
+            NavManager.NavigateTo("/");
+        }
+    }
+
+    private async Task RunEvaluation()
+    {
+        currentUiState = UiState.Loading;
+        errorMessage = null;
+
+        try
+        {
+            var result = await Http.GetFromJsonAsync<EvaluationResult>($"/evaluate/{uploadedFileName}");
+            if (result != null)
+            {
+                evaluationResult = result;
+                currentUiState = UiState.Success;
+            }
+            else
+            {
+                errorMessage = "Received an empty response from the server.";
+                currentUiState = UiState.Error;
+            }
+        }
+        catch (System.Net.Http.HttpRequestException ex)
+        {
+            // This is a common error if the model wasn't trained first (API returns 404)
+            errorMessage = "Could not evaluate. Please ensure the model has been trained on the 'ML Tools' page before testing.";
+            currentUiState = UiState.Error;
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"An unexpected error occurred: {ex.Message}";
+            currentUiState = UiState.Error;
+        }
+    }
+
+    private void ResetPage()
+    {
+        currentUiState = UiState.Ready;
+        errorMessage = null;
+        evaluationResult = null;
+    }
+
+    // --- Helper Classes & Enums ---
+    public enum UiState { Ready, Loading, Success, Error }
+
+    public class EvaluationResult
+    {
+        [JsonPropertyName("evaluation_metrics")]
+        public Metrics? EvaluationMetrics { get; set; }
+    }
+
+    public class Metrics
+    {
+        [JsonPropertyName("R2_score")]
+        public double R2Score { get; set; }
+
+        [JsonPropertyName("Mean_Squared_Error_MSE")]
+        public double MeanSquaredError { get; set; }
+
+        [JsonPropertyName("Root_Mean_Squared_Error_RMSE")]
+        public double RootMeanSquaredError { get; set; }
+
+        [JsonPropertyName("Mean_Absolute_Error_MAE")]
+        public double MeanAbsoluteError { get; set; }
+    }
+}

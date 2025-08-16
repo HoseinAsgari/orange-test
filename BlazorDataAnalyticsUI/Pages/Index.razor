@@ -1,0 +1,90 @@
+﻿@page "/"
+@inject HttpClient Http
+@inject Blazored.LocalStorage.ILocalStorageService localStorage
+@inject NavigationManager NavManager
+
+<div class="upload-container">
+    <h1>File Upload</h1>
+    <p>Drag & drop your CSV file here or click to select</p>
+
+    <div class="drop-zone @(isDragOver ? "drag-over" : "")"
+         @ondragenter="() => isDragOver = true"
+         @ondragleave="() => isDragOver = false"
+         @ondrop="HandleFileDrop"
+         @ondragover:preventDefault="true">
+
+        <InputFile OnChange="OnFileSelection" class="file-input" />
+        <i class="fas fa-cloud-upload-alt upload-icon"></i>
+        @if (!string.IsNullOrEmpty(statusMessage))
+        {
+            <div class="status-message @(isError ? "error" : "success")">@statusMessage</div>
+        }
+    </div>
+</div>
+
+@code {
+    private bool isDragOver = false;
+    private string statusMessage = "";
+    private bool isError = false;
+    private IBrowserFile selectedFile;
+
+    private async Task OnFileSelection(InputFileChangeEventArgs e)
+    {
+        selectedFile = e.File;
+        await UploadFile();
+    }
+
+    // This method is a bit tricky with Blazor's default events,
+    // so we combine drop and selection logic.
+    private async Task HandleFileDrop()
+    {
+        isDragOver = false;
+        // The InputFile component will handle the file acquisition.
+        // We trigger the upload in its OnChange event.
+    }
+
+    private async Task UploadFile()
+    {
+        if (selectedFile == null) return;
+
+        statusMessage = "Uploading...";
+        isError = false;
+
+        using var content = new MultipartFormDataContent();
+        var fileContent = new StreamContent(selectedFile.OpenReadStream(maxAllowedSize: 10 * 1024 * 1024)); // 10 MB limit
+        content.Add(content: fileContent, name: "\"file\"", fileName: selectedFile.Name);
+
+        try
+        {
+            var response = await Http.PostAsync("/upload", content);
+            if (response.IsSuccessStatusCode)
+            {
+                var result = await response.Content.ReadFromJsonAsync<UploadResult>();
+                statusMessage = $"Success! File '{result.FileName}' uploaded.";
+                isError = false;
+
+                // ذخیره نام فایل در LocalStorage
+                await localStorage.SetItemAsync("uploadedFileName", result.FileName);
+
+                // انتقال به صفحه بعد پس از چند ثانیه
+                await Task.Delay(1500);
+                NavManager.NavigateTo("/review");
+            }
+            else
+            {
+                statusMessage = $"Error: {await response.Content.ReadAsStringAsync()}";
+                isError = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            statusMessage = $"Exception: {ex.Message}";
+            isError = true;
+        }
+    }
+
+    public class UploadResult
+    {
+        public string FileName { get; set; }
+    }
+}

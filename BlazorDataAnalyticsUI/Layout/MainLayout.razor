@@ -1,0 +1,31 @@
+﻿@inherits LayoutComponentBase
+@inject NavigationManager NavigationManager
+
+<PageTitle>Data Analytics Studio</PageTitle>
+
+<div class="page-container">
+    <main class="content">
+        @Body
+    </main>
+
+    <nav class="side-nav">
+        <div class="nav-group">
+            <NavLink href="" Match="NavLinkMatch.All" class="nav-item" title="Upload File">
+                <i class="fas fa-upload nav-icon"></i>
+                <span class="nav-text">Upload</span>
+            </NavLink>
+            <NavLink href="review" class="nav-item" title="Data Review">
+                <i class="fas fa-chart-bar nav-icon"></i>
+                <span class="nav-text">Review</span>
+            </NavLink>
+            <NavLink href="tools" class="nav-item" title="Machine Learning">
+                <i class="fas fa-cogs nav-icon"></i>
+                <span class="nav-text">ML Tools</span>
+            </NavLink>
+            <NavLink href="test" class="nav-item" title="Test Model">
+                <i class="fas fa-vial nav-icon"></i>
+                <span class="nav-text">Test</span>
+            </NavLink>
+        </div>
+    </nav>
+</div>

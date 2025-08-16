@@ -1,0 +1,14 @@
+Location,Temperature_C,Humidity_Percent,Wind_Speed_kmh,CO_ppm,NO2_ppb
+City_Center,18.5,65,5.2,1.2,45.2
+Suburbs,19.1,62,8.1,0.8,33.1
+Industrial_Zone,17.9,70,4.5,1.8,62.5
+Parkside,20.2,58,10.5,0.6,28.9
+City_Center,22.4,52,6.3,1.4,51.8
+Suburbs,23.1,50,9.2,0.9,38.4
+Industrial_Zone,21.8,59,5.1,2.1,71.3
+Parkside,24.5,48,12.1,0.5,25.1
+City_Center,25.1,45,7.0,1.6,55.6
+Suburbs,25.8,43,10.1,1.1,41.2
+Industrial_Zone,24.9,51,6.2,2.4,75.9
+Parkside,27.2,40,14.5,0.4,22.0
+City_Center,23.8,53,5.8,1.5,53.0

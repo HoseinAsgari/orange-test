@@ -1,0 +1,133 @@
+﻿@page "/review"
+@inject HttpClient Http
+@inject Blazored.LocalStorage.ILocalStorageService localStorage
+@inject IJSRuntime JSRuntime
+@inject NavigationManager NavManager
+
+<div class="review-container">
+    <h1>Data Review & Visualization</h1>
+
+    @if (isLoading)
+    {
+        <div class="status-indicator">
+            <div class="spinner"></div>
+            <p>Loading data...</p>
+        </div>
+    }
+    else if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <div class="status-indicator error">
+            <i class="fas fa-exclamation-triangle"></i>
+            <p>@errorMessage</p>
+        </div>
+    }
+    else if (fileData != null)
+    {
+        <div class="controls-panel">
+            <div class="control-group">
+                <label for="x-axis-select">X-Axis (Input)</label>
+                <select id="x-axis-select" @bind="selectedXColumn" class="custom-select">
+                    <option value="">-- Select Feature --</option>
+                    @foreach (var col in fileData.Columns)
+                    {
+                        <option value="@col">@col</option>
+                    }
+                </select>
+            </div>
+
+            <div class="control-group">
+                <label for="y-axis-select">Y-Axis (Target)</label>
+                <select id="y-axis-select" @bind="selectedYColumn" class="custom-select">
+                    <option value="">-- Select Target --</option>
+                    @foreach (var col in fileData.Columns)
+                    {
+                        <option value="@col">@col</option>
+                    }
+                </select>
+            </div>
+
+            <button class="btn-glow" @onclick="PlotData" disabled="@(!areColumnsSelected)">
+                <i class="fas fa-paint-brush"></i> Plot Data
+            </button>
+        </div>
+
+        <div class="chart-container">
+            <canvas id="scatterPlotCanvas"></canvas>
+        </div>
+    }
+</div>
+
+@code {
+    private bool isLoading = true;
+    private string? errorMessage;
+    private DataResponse? fileData;
+
+    private string? selectedXColumn;
+    private string? selectedYColumn;
+
+    private bool areColumnsSelected => !string.IsNullOrEmpty(selectedXColumn) && !string.IsNullOrEmpty(selectedYColumn);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var fileName = await localStorage.GetItemAsync<string>("uploadedFileName");
+        if (string.IsNullOrEmpty(fileName))
+        {
+            errorMessage = "No file has been uploaded. Redirecting...";
+            isLoading = false;
+            await Task.Delay(2000);
+            NavManager.NavigateTo("/");
+            return;
+        }
+
+        try
+        {
+            fileData = await Http.GetFromJsonAsync<DataResponse>($"/data/{fileName}");
+            if (fileData == null || !fileData.Columns.Any())
+            {
+                errorMessage = "Could not find any numeric data in the uploaded file.";
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error fetching data: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task PlotData()
+    {
+        if (!areColumnsSelected) return;
+
+        // تبدیل داده‌ها به فرمت [{ x: value, y: value }, ...] برای Chart.js
+        var xValues = fileData.Data[selectedXColumn];
+        var yValues = fileData.Data[selectedYColumn];
+
+        var plotPoints = new List<Point>();
+        for (int i = 0; i < xValues.Count; i++)
+        {
+            plotPoints.Add(new Point { X = xValues[i], Y = yValues[i] });
+        }
+
+        await JSRuntime.InvokeVoidAsync("chartInterop.createScatterPlot",
+            "scatterPlotCanvas",
+            plotPoints,
+            selectedXColumn,
+            selectedYColumn);
+    }
+
+    // کلاس‌های کمکی برای مدل کردن داده‌های دریافتی
+    public class DataResponse
+    {
+        public List<string> Columns { get; set; } = new();
+        public Dictionary<string, List<double>> Data { get; set; } = new();
+    }
+
+    public class Point
+    {
+        public double X { get; set; }
+        public double Y { get; set; }
+    }
+}
